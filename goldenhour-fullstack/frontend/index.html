@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GoldenHour EMS - Pokhara Emergency Network</title>
+<meta name="claude:search" content="Emergency ambulance and hospital readiness web app for Pokhara, Nepal, styled like a hospital website, built with Tailwind CSS and dummy data. Ranks hospitals by traffic-adjusted travel time and live ICU, ventilator, CT and cath lab availability, holds beds, builds voice MIST reports and shows an ER pre-arrival board.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>tailwind.config={darkMode:'class',theme:{extend:{fontFamily:{sans:['Inter','ui-sans-serif','system-ui','Segoe UI','Roboto','sans-serif']}}}}</script>
+<style type="text/tailwindcss">
+@layer components{
+.pn{@apply bg-white border border-slate-200 rounded-lg shadow-sm mb-4 overflow-hidden}
+.pn>h3{@apply px-4 py-3 text-sm font-semibold text-slate-800 border-b border-slate-200 bg-slate-50 flex justify-between items-center}
+.pb{@apply p-4}
+label{@apply block text-xs font-medium text-slate-600 mb-1}
+select,textarea{@apply w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600}
+textarea{@apply min-h-[120px]}
+.row{@apply flex gap-3 mb-3}.row>div{@apply flex-1}
+.chips{@apply flex flex-wrap gap-1.5}
+.chip{@apply inline-flex items-center rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-500 whitespace-nowrap}
+.chip.req{@apply cursor-pointer text-slate-700 hover:border-blue-500}
+.chip.req.on{@apply bg-blue-700 border-blue-700 text-white}
+.chip.ok{@apply text-emerald-800 border-emerald-200 bg-emerald-50}
+.chip.no{@apply text-red-700 border-red-200 bg-red-50 line-through}
+.chip.xx{@apply opacity-60}
+.b{@apply inline-flex items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50}
+.b.p{@apply bg-red-600 border-red-600 text-white hover:bg-red-700}
+.b:disabled{@apply opacity-50 cursor-not-allowed}
+th{@apply text-left text-[11px] font-semibold uppercase tracking-wide text-slate-500 px-4 py-2 border-b border-slate-200 bg-slate-50}
+td{@apply px-4 py-3 border-b border-slate-100 align-top}
+tr.sel td{@apply bg-blue-50}
+tr.dim td{@apply opacity-60}
+.eta{@apply text-xl font-semibold tabular-nums}
+.mt{@apply text-slate-500}
+.ok{@apply text-emerald-700}.bad{@apply text-red-700}.wn{@apply text-amber-700}
+.note{@apply rounded-md border border-amber-300 bg-amber-50 text-amber-900 px-4 py-3 mb-4 text-sm}
+.note.g{@apply border-emerald-300 bg-emerald-50 text-emerald-900}
+.kv{@apply grid gap-x-4 gap-y-2 text-sm;grid-template-columns:120px 1fr}.kv>div:nth-child(odd){@apply text-slate-500}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+.big{@apply text-2xl font-semibold tabular-nums}
+.tag{@apply inline-block rounded px-1.5 text-[10px] font-semibold text-white align-middle bg-red-600}
+.tab{@apply px-5 py-3 text-sm font-medium text-slate-600 border-b-[3px] border-transparent hover:text-blue-800}
+.tab.on{@apply text-blue-800 border-red-600}
+.hm{@apply w-[26px] h-[26px] rounded grid place-items-center text-white font-bold text-sm border-2 border-white shadow}
+}
+#map{height:600px;background:#eef0ee}
+.map{display:block;width:100%;height:100%}
+</style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans text-sm antialiased">
+<div class="bg-blue-950 text-blue-100 text-xs">
+ <div class="max-w-[1400px] mx-auto px-5 py-1.5 flex flex-wrap items-center gap-x-6 gap-y-1">
+  <span class="font-semibold text-white">Emergency Ambulance: 102</span><span>Police: 100</span><span>Fire: 101</span>
+  <span class="flex-1"></span><span>Control room open 24 x 7</span><span class="opacity-80">English | नेपाली</span>
+ </div>
+</div>
+<header class="bg-white border-b border-slate-200">
+ <div class="max-w-[1400px] mx-auto px-5 flex flex-wrap items-center gap-x-8">
+  <div class="flex items-center gap-3 py-3">
+   <div class="w-10 h-10 rounded bg-red-600 grid place-items-center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg></div>
+   <div class="leading-tight"><div class="text-lg font-bold text-blue-950">GoldenHour EMS</div><div class="text-[11px] text-slate-500">Pokhara Emergency Response Network</div></div>
+  </div>
+  <nav id="nav" class="flex flex-wrap">
+   <button class="tab on" data-v="disp">Dispatch</button><button class="tab" data-v="hosp">Hospitals</button><button class="tab" data-v="mist">MIST report</button><button class="tab" data-v="er">ER board</button><button class="tab" data-v="admin">Hospital admin</button>
+  </nav>
+  <span class="flex-1"></span>
+  <span class="text-xs text-slate-500 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-500"></span><span id="conn">Connecting...</span></span>
+  <span class="text-[11px] rounded bg-amber-100 text-amber-800 px-2 py-0.5 font-medium">Demo data</span>
+ </div>
+</header>
+
+<main class="max-w-[1400px] mx-auto p-5">
+
+<section id="v-disp">
+ <div class="rounded-lg bg-blue-900 text-white p-5 mb-4 flex flex-wrap items-center gap-5">
+  <svg width="120" height="64" viewBox="0 0 120 64" aria-hidden="true"><rect x="4" y="14" width="72" height="34" rx="4" fill="#fff"/><path d="M76 24h20l14 14v10H76z" fill="#fff"/><rect x="84" y="28" width="12" height="9" fill="#93c5fd"/><path d="M36 22v18M27 31h18" stroke="#dc2626" stroke-width="6"/><circle cx="26" cy="50" r="7" fill="#1e293b"/><circle cx="92" cy="50" r="7" fill="#1e293b"/><rect x="36" y="6" width="14" height="6" rx="2" fill="#ef4444"/></svg>
+  <div class="flex-1 min-w-[260px]"><div class="text-xl font-semibold">Send the patient where care is actually available</div><div class="text-blue-200 mt-1">Routes use live traffic and real-time ICU, ventilator, CT and cath lab status, not just distance.</div></div>
+ </div>
+ <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+  <div class="pn !mb-0 p-4 border-l-4 border-l-red-600"><div class="mt text-xs">Best ETA (with traffic)</div><div class="big mt-1" id="k1">-</div></div>
+  <div class="pn !mb-0 p-4"><div class="mt text-xs">Hospitals meeting need</div><div class="big mt-1" id="k2">-</div></div>
+  <div class="pn !mb-0 p-4"><div class="mt text-xs">ICU beds free (all)</div><div class="big mt-1" id="k3">-</div></div>
+  <div class="pn !mb-0 p-4"><div class="mt text-xs">Beds held by this unit</div><div class="big mt-1" id="k4">0</div></div>
+ </div>
+ <div class="grid xl:grid-cols-[minmax(380px,460px)_1fr] gap-4">
+ <div>
+  <div class="pn"><h3>Incident details</h3><div class="pb">
+   <div class="row"><div><label>Ambulance position</label><select id="inc"></select></div><div><label>Traffic</label><select id="trf"><option value="0.3">Light (early morning)</option><option value="1" selected>Normal (daytime)</option><option value="1.7">Heavy (evening peak)</option></select></div></div>
+   <div class="row"><div><label>Patient presentation</label><select id="ptype"><option value="trauma">Major trauma</option><option value="stroke">Suspected stroke</option><option value="cardiac">Chest pain / STEMI</option><option value="resp">Respiratory failure</option></select></div>
+   <div><label>Routing mode</label><select id="mode"><option value="live">Traffic + readiness</option><option value="gps">GPS distance only</option></select></div></div>
+   <label>Required capability (tap to toggle)</label><div class="chips" id="reqs"></div>
+  </div></div>
+  <div id="callout"></div>
+  <div class="pn"><h3>Hospitals ranked <span id="rkinfo" class="font-normal text-xs text-slate-500"></span></h3>
+   <table class="w-full"><thead><tr><th>Hospital</th><th>ETA</th><th>Readiness now</th></tr></thead><tbody id="rank"></tbody></table></div>
+  <div class="pn"><h3>Bed hold</h3><div class="pb" id="holdbox"></div></div>
+ </div>
+ <div>
+  <div class="pn"><h3>Live route map <span id="mapmode" class="font-normal text-xs text-slate-500"></span></h3>
+   <div id="map"></div>
+   <div class="flex flex-wrap gap-5 px-4 py-2.5 border-t border-slate-200 text-xs mt">
+    <span class="flex items-center gap-1.5"><i class="w-5 h-1 rounded bg-[#3b8f5a]"></i>Free flow</span><span class="flex items-center gap-1.5"><i class="w-5 h-1 rounded bg-[#d99a1c]"></i>Slow</span><span class="flex items-center gap-1.5"><i class="w-5 h-1 rounded bg-[#c9372c]"></i>Congested</span><span class="flex items-center gap-1.5"><i class="w-5 h-1 rounded bg-[#1a56db]"></i>Selected route</span></div></div>
+ </div>
+ </div>
+</section>
+
+<section id="v-hosp" class="hidden">
+ <div class="mb-3 text-lg font-semibold text-blue-950">Hospitals in the network</div>
+ <div id="hcards" class="grid sm:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+</section>
+
+<section id="v-mist" class="hidden grid lg:grid-cols-2 gap-4">
+ <div class="pn"><h3>Paramedic voice note</h3><div class="pb">
+  <p class="mt mb-3">Press the mic and speak, or type. Short, messy sentences are fine.</p>
+  <textarea id="speech" placeholder="e.g. Bike accident at Lakeside, head injury, pulse 128, BP 88 over 54, SpO2 89, given oxygen..."></textarea>
+  <div class="flex flex-wrap gap-2 mt-3"><button class="b" id="mic">Start voice input</button><button class="b" id="sample">Load sample</button><button class="b p" id="parse">Structure as MIST</button></div>
+  <div id="micmsg" class="mt mt-2"></div></div></div>
+ <div class="pn"><h3>MIST report <span id="mstat" class="font-normal text-xs text-slate-500"></span></h3><div class="pb" id="mistout"><span class="mt">Nothing structured yet.</span></div></div>
+</section>
+
+<section id="v-er" class="hidden">
+ <div class="max-w-sm mb-4"><label>Viewing as</label><select id="erh"></select></div>
+ <div class="grid lg:grid-cols-[1.1fr_1fr] gap-4">
+  <div class="pn"><h3>Inbound ambulances</h3><table class="w-full"><thead><tr><th>Trip</th><th>Arrives in</th><th>Patient</th></tr></thead><tbody id="inb"></tbody></table></div>
+  <div class="pn"><h3>Pre-arrival detail</h3><div class="pb" id="erd"></div></div>
+ </div>
+</section>
+</main>
+<section id="v-admin" class="hidden max-w-[1400px] mx-auto p-5 pt-0"><div class="mb-1 text-lg font-semibold text-blue-950">Hospital admin</div><p class="mt mb-3">ER staff update capacity here. Dispatch, hospital cards and ER board on every open screen change instantly.</p><div id="adm" class="grid sm:grid-cols-2 xl:grid-cols-3 gap-4"></div></section>
+<footer class="text-center text-xs text-slate-500 py-6">Demo only. Hospital names are real; bed counts, readiness and coordinates are dummy or approximate. Not for clinical use.</footer>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="js/data.js"></script>
+<script src="js/routing.js"></script>
+<script src="js/map.js"></script>
+<script src="js/mist.js"></script>
+<script src="js/er.js"></script>
+<script src="js/admin.js"></script>
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+
+</body>
+</html>
